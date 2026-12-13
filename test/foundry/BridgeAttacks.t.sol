@@ -320,6 +320,21 @@ contract VaultSignatureAttackTest is VaultAttackFixture {
         );
     }
 
+    /// The recovery admin can never become the guardian, whatever the
+    /// signatures: the separation of roles is checked first.
+    function test_recoveryAdminCannotBecomeGuardian() public {
+        address recoveryAdmin = vault.recoveryAdmin();
+        bytes[] memory sigs = _sign2(1, 2, _controlDigest(
+            vault, vault.ACTION_CHANGE_GUARDIAN(), keccak256(abi.encode(recoveryAdmin)), 0
+        ));
+        (bool ok, bytes4 err) = _try(
+            address(vault),
+            abi.encodeCall(vault.changeGuardian, (recoveryAdmin, 0, FAR_DEADLINE, sigs))
+        );
+        require(!ok && err == CronosBridgeVault.GuardianIsRecoveryAdmin.selector, "recovery admin accepted as guardian");
+        require(vault.guardian() == GUARDIAN && vault.governanceNonce() == 0, "state changed");
+    }
+
     /// Two vaults with the same signers, nonce and parameters: an approval for
     /// one never executes on the other. The same holds after a chain ID change.
     function testFuzz_controlNeverCrossesVaultsOrChains(address newGuardianSeed, uint64 otherChain) public {
@@ -330,6 +345,7 @@ contract VaultSignatureAttackTest is VaultAttackFixture {
             newGuardian == address(vault) ||
             newGuardian == address(token) ||
             newGuardian == GUARDIAN ||
+            newGuardian == vault.recoveryAdmin() ||
             vault.isSigner(newGuardian)
         ) newGuardian = address(0x6A01);
         CronosBridgeVault twin = _deployVault(token);
