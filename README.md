@@ -38,7 +38,7 @@ The native XTC asset on Xitcoin EVM is implemented by the chain. It is not an ER
 
 `contracts/cronos/bridge/CronosBootstrapEscrow.sol` holds the one-time bootstrap reserve until a two-of-three quorum activates (moves it to the permanent vault) or cancels (refunds it to a fixed recipient). If neither happens within 180 days of funding, anyone can refund it to that fixed recipient. Keeping the Xitcoin network private until activation is an operational procedure that no contract enforces.
 
-The vault security model, roles, limits and verification procedure are documented in [`docs/BRIDGE_VAULT.md`](docs/BRIDGE_VAULT.md), the escrow in [`docs/BOOTSTRAP_ESCROW.md`](docs/BOOTSTRAP_ESCROW.md). Governance changes under consideration (not implemented) are listed in [`docs/GOVERNANCE_PROPOSAL.md`](docs/GOVERNANCE_PROPOSAL.md).
+The vault security model, roles, limits and verification procedure are documented in [`docs/BRIDGE_VAULT.md`](docs/BRIDGE_VAULT.md), the escrow in [`docs/BOOTSTRAP_ESCROW.md`](docs/BOOTSTRAP_ESCROW.md). The mainnet values and the deployment procedure are in [`docs/MAINNET_DEPLOYMENT.md`](docs/MAINNET_DEPLOYMENT.md). Governance changes under consideration (not implemented) are listed in [`docs/GOVERNANCE_PROPOSAL.md`](docs/GOVERNANCE_PROPOSAL.md).
 
 ## Audit and external verification
 
