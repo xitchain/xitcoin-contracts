@@ -5,6 +5,7 @@ import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {CronosBridgeVault} from "../../contracts/cronos/bridge/CronosBridgeVault.sol";
 import {CronosBootstrapEscrow} from "../../contracts/cronos/bridge/CronosBootstrapEscrow.sol";
+import {MockBootstrapVault} from "../../contracts/test/MockBootstrapVault.sol";
 import {MockERC20} from "../../contracts/test/MockERC20.sol";
 import {AdversarialERC20} from "../../contracts/test/AdversarialERC20.sol";
 import {DoubleEntryERC20} from "../../contracts/test/DoubleEntryERC20.sol";
@@ -684,18 +685,19 @@ contract RescueDoubleEntryTest is VaultAttackFixture {
 contract EscrowTokenAttackTest is BridgeTestBase {
     uint256 internal constant START = 1_700_000_000;
     uint256 internal constant AMOUNT = 1_000 ether;
-    address internal constant VAULT = address(0xA11CE);
     address internal constant REFUND = address(0xB0B);
     bytes32 internal constant GENESIS = keccak256("synthetic-genesis");
 
     AdversarialERC20 internal token;
+    address internal permanentVault;
     CronosBootstrapEscrow internal escrow;
 
     function setUp() public {
         vm.warp(START);
         token = new AdversarialERC20();
+        permanentVault = address(new MockBootstrapVault(token, AMOUNT));
         escrow = new CronosBootstrapEscrow(
-            token, VAULT, REFUND, address(this), GENESIS, AMOUNT, [vm.addr(1), vm.addr(2), vm.addr(3)]
+            token, permanentVault, REFUND, address(this), GENESIS, AMOUNT, [vm.addr(1), vm.addr(2), vm.addr(3)]
         );
         token.mint(address(this), AMOUNT);
         token.approve(address(escrow), AMOUNT);
@@ -749,8 +751,8 @@ contract EscrowTokenAttackTest is BridgeTestBase {
         (ok, ) = _try(address(escrow), exitCall);
         require(ok, "exit with a reentrant token");
         require(!token.callbackSucceeded(), "callback re-entered the escrow");
-        address fixedRecipient = exit == 0 ? VAULT : REFUND;
-        address other = exit == 0 ? REFUND : VAULT;
+        address fixedRecipient = exit == 0 ? permanentVault : REFUND;
+        address other = exit == 0 ? REFUND : permanentVault;
         require(token.balanceOf(fixedRecipient) == AMOUNT && token.balanceOf(other) == 0, "single fixed payout");
         require(token.balanceOf(address(escrow)) == 0, "escrow emptied");
     }
@@ -771,7 +773,7 @@ contract EscrowTokenAttackTest is BridgeTestBase {
         token.configure(5, address(0), "");
         (bool ok, ) = _tryAs(caller, address(escrow), exitCall);
         require(ok, "exit");
-        address fixedRecipient = exit == 0 ? VAULT : REFUND;
+        address fixedRecipient = exit == 0 ? permanentVault : REFUND;
         require(token.balanceOf(address(escrow)) == 0, "escrow emptied");
         require(token.balanceOf(fixedRecipient) == AMOUNT - 1, "fixed recipient received the balance minus the token fee");
         require(token.balanceOf(token.FEE_COLLECTOR()) == 1 && token.balanceOf(caller) == 0, "no other recipient");

@@ -56,11 +56,16 @@ describe('CronosBootstrapEscrow', function () {
     return { nonce, expiry, signatures };
   }
 
+  async function deployVaultMock(asset, cap) {
+    const Vault = await ethers.getContractFactory('MockBootstrapVault');
+    const vault = await Vault.deploy(await asset.getAddress(), cap);
+    return { address: await vault.getAddress() };
+  }
+
   beforeEach(async function () {
     [
       fundingAccount,
       refundRecipient,
-      permanentVault,
       signerOne,
       signerTwo,
       signerThree,
@@ -69,6 +74,7 @@ describe('CronosBootstrapEscrow', function () {
 
     const Token = await ethers.getContractFactory('MockERC20');
     token = await Token.deploy('Xitcoin', '$XTC');
+    permanentVault = await deployVaultMock(token, expectedAmount);
 
     const Escrow = await ethers.getContractFactory('CronosBootstrapEscrow');
     escrow = await Escrow.deploy(
@@ -105,6 +111,84 @@ describe('CronosBootstrapEscrow', function () {
     expect(await escrow.state()).to.equal(1n);
     expect(await token.balanceOf(await escrow.getAddress())).to.equal(expectedAmount);
     await expect(escrow.connect(fundingAccount).fund())
+      .to.be.revertedWithCustomError(escrow, 'InvalidState');
+  });
+
+  describe('deployment checks', function () {
+    async function deployWith(options = {}) {
+      const Escrow = await ethers.getContractFactory('CronosBootstrapEscrow');
+      return Escrow.deploy(
+        await token.getAddress(),
+        options.vault ?? permanentVault.address,
+        options.refund ?? refundRecipient.address,
+        fundingAccount.address,
+        genesisHash,
+        expectedAmount,
+        [signerOne.address, signerTwo.address, signerThree.address]
+      );
+    }
+
+    it('refuses a vault address without code', async function () {
+      await expect(deployWith({ vault: outsider.address }))
+        .to.be.revertedWithCustomError(escrow, 'InvalidVault');
+    });
+
+    it('refuses a vault created for another asset', async function () {
+      const Token = await ethers.getContractFactory('MockERC20');
+      const other = await deployVaultMock(await Token.deploy('Other', 'OTH'), expectedAmount);
+      await expect(deployWith({ vault: other.address }))
+        .to.be.revertedWithCustomError(escrow, 'InvalidVault');
+    });
+
+    it('refuses a vault whose cap does not cover the reserve', async function () {
+      const small = await deployVaultMock(token, expectedAmount - 1n);
+      await expect(deployWith({ vault: small.address }))
+        .to.be.revertedWithCustomError(escrow, 'InvalidVault');
+      const exact = await deployVaultMock(token, expectedAmount);
+      await deployWith({ vault: exact.address });
+    });
+
+    it('refuses the XTC contract or the escrow itself as refund recipient', async function () {
+      await expect(deployWith({ refund: await token.getAddress() }))
+        .to.be.revertedWithCustomError(escrow, 'InvalidAddress');
+      const nonce = await ethers.provider.getTransactionCount(fundingAccount.address);
+      const next = ethers.getCreateAddress({ from: fundingAccount.address, nonce });
+      const Escrow = await ethers.getContractFactory('CronosBootstrapEscrow');
+      const request = await Escrow.getDeployTransaction(
+        await token.getAddress(), permanentVault.address, next, fundingAccount.address,
+        genesisHash, expectedAmount,
+        [signerOne.address, signerTwo.address, signerThree.address]
+      );
+      await expect(fundingAccount.sendTransaction({ ...request, nonce }))
+        .to.be.revertedWithCustomError(escrow, 'InvalidAddress');
+    });
+  });
+
+  it('returns a plain transfer made before funding to the fixed refund recipient', async function () {
+    const address = await escrow.getAddress();
+    await expect(escrow.connect(outsider).returnUnfundedBalance())
+      .to.be.revertedWithCustomError(escrow, 'InvalidAmount');
+    await token.connect(fundingAccount).transfer(address, expectedAmount);
+    await expect(escrow.connect(outsider).returnUnfundedBalance())
+      .to.emit(escrow, 'UnfundedBalanceReturned')
+      .withArgs(refundRecipient.address, expectedAmount, outsider.address);
+    expect(await token.balanceOf(refundRecipient.address)).to.equal(expectedAmount);
+    expect(await token.balanceOf(outsider.address)).to.equal(0n);
+    expect(await escrow.state()).to.equal(0n);
+
+    // The escrow still works normally afterwards.
+    await token.mint(fundingAccount.address, expectedAmount);
+    await fund();
+    expect(await token.balanceOf(address)).to.equal(expectedAmount);
+  });
+
+  it('cannot return the reserve as unfunded once funded, activated or cancelled', async function () {
+    await fund();
+    await expect(escrow.returnUnfundedBalance())
+      .to.be.revertedWithCustomError(escrow, 'InvalidState');
+    const approval = await decisionSignatures(await escrow.ACTION_ACTIVATE());
+    await escrow.activate(approval.nonce, approval.expiry, approval.signatures);
+    await expect(escrow.returnUnfundedBalance())
       .to.be.revertedWithCustomError(escrow, 'InvalidState');
   });
 
@@ -368,10 +452,11 @@ describe('CronosBootstrapEscrow', function () {
     beforeEach(async function () {
       const Adversarial = await ethers.getContractFactory('AdversarialERC20');
       adversarial = await Adversarial.deploy();
+      const adversarialVault = await deployVaultMock(adversarial, expectedAmount);
       const Escrow = await ethers.getContractFactory('CronosBootstrapEscrow');
       guarded = await Escrow.deploy(
         await adversarial.getAddress(),
-        permanentVault.address,
+        adversarialVault.address,
         refundRecipient.address,
         fundingAccount.address,
         genesisHash,

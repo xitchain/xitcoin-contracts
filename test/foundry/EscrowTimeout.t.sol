@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 import {CronosBootstrapEscrow} from "../../contracts/cronos/bridge/CronosBootstrapEscrow.sol";
+import {MockBootstrapVault} from "../../contracts/test/MockBootstrapVault.sol";
 import {MockERC20} from "../../contracts/test/MockERC20.sol";
 
 // Local EVM simulations only. Signing keys 1, 2 and 3 are public synthetic
@@ -19,20 +20,21 @@ contract EscrowTimeoutFuzzTest {
     uint256 internal constant START = 1_700_000_000;
     uint256 internal constant AMOUNT = 20_000_100 ether;
     uint256 internal constant DEADLINE = 4_000_000_000;
-    address internal constant VAULT = address(0xA11CE);
     address internal constant REFUND = address(0xB0B);
     bytes32 internal constant GENESIS = keccak256("synthetic-genesis");
 
     MockERC20 internal token;
+    address internal permanentVault;
     CronosBootstrapEscrow internal escrow;
     uint256 internal timeout;
 
     function setUp() public {
         vm.warp(START);
         token = new MockERC20("Synthetic", "TEST");
+        permanentVault = address(new MockBootstrapVault(token, AMOUNT));
         escrow = new CronosBootstrapEscrow(
             token,
-            VAULT,
+            permanentVault,
             REFUND,
             address(this),
             GENESIS,
@@ -108,7 +110,7 @@ contract EscrowTimeoutFuzzTest {
             (refunded, refundError) = _refund();
             require(!refunded && refundError == CronosBootstrapEscrow.InvalidState.selector, "refund after decision");
         } else {
-            require(token.balanceOf(REFUND) == AMOUNT && token.balanceOf(VAULT) == 0, "refund payout");
+            require(token.balanceOf(REFUND) == AMOUNT && token.balanceOf(permanentVault) == 0, "refund payout");
             (bool decided, bytes4 decisionError) = tryCancel ? _cancel() : _activate();
             require(!decided && decisionError == CronosBootstrapEscrow.InvalidState.selector, "decision after refund");
         }
@@ -161,13 +163,13 @@ contract EscrowTimeoutFuzzTest {
         require((outcomes == 1) == (state == 2 || state == 3), "state matches outcome");
         uint256 total = AMOUNT + donated;
         require(
-            token.balanceOf(address(escrow)) + token.balanceOf(VAULT) + token.balanceOf(REFUND) == total,
+            token.balanceOf(address(escrow)) + token.balanceOf(permanentVault) + token.balanceOf(REFUND) == total,
             "conservation"
         );
         if (state == 2) require(token.balanceOf(REFUND) == 0, "refund paid after activation");
-        if (state == 3) require(token.balanceOf(VAULT) == 0, "vault paid after cancellation");
+        if (state == 3) require(token.balanceOf(permanentVault) == 0, "vault paid after cancellation");
         if (state == 1) {
-            require(token.balanceOf(VAULT) == 0 && token.balanceOf(REFUND) == 0, "paid without outcome");
+            require(token.balanceOf(permanentVault) == 0 && token.balanceOf(REFUND) == 0, "paid without outcome");
         }
     }
 }

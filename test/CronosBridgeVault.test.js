@@ -1861,6 +1861,41 @@ describe('CronosBridgeVault', function () {
       expect(await vault.paused()).to.equal(false);
     });
 
+    it('while the guardian holds the pause and a recovery is under way, a missed cancel does not let a stolen quorum resume', async function () {
+      await vault.connect(guardian).pause();
+      await propose();
+      const resume = await queueResumeNow();
+      await increaseTime(limitDelay);
+      // Nobody cancelled the resume in time.
+      await expect(vault.executeResume(resume))
+        .to.be.revertedWithCustomError(vault, 'RecoveryInProgress');
+      expect(await vault.paused()).to.equal(true);
+      await expect(releaseSigned(ethers.id('missed-window'), maxRelease))
+        .to.be.revertedWithCustomError(vault, 'EnforcedPause');
+
+      await increaseTime(recoveryDelay - limitDelay);
+      await vault.executeRecoveryRotation(1n);
+      expect(await vault.isSigner(signerOne.address)).to.equal(false);
+      await expect(vault.executeResume(resume))
+        .to.be.revertedWithCustomError(vault, 'NothingQueued');
+    });
+
+    it('the guardian can still lift its own pause at once while a recovery is under way', async function () {
+      await vault.connect(guardian).pause();
+      await propose();
+      expect(await vault.recoveryProtected()).to.equal(true);
+      await vault.connect(guardian).unpause();
+      expect(await vault.paused()).to.equal(false);
+    });
+
+    it('without a recovery, the quorum can still resume after the delay', async function () {
+      await vault.connect(guardian).pause();
+      const resume = await queueResumeNow();
+      await increaseTime(limitDelay);
+      await vault.executeResume(resume);
+      expect(await vault.paused()).to.equal(false);
+    });
+
     it('after a veto, the guardian pause keeps the quorum from replacing the guardian until the recovery admin can propose again', async function () {
       await propose();
       const veto = await signVeto(1n);

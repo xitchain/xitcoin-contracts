@@ -784,7 +784,7 @@ contract VaultSecurityHandler is BridgeTestBase {
             callData = abi.encodeCall(vault.executeSignerRotation, (nonce));
         } else {
             (nonce, , state) = vault.queuedResume();
-            valuesAllowed = vault.paused();
+            valuesAllowed = vault.paused() && !vault.recoveryProtected();
             callData = abi.encodeCall(vault.executeResume, (nonce));
         }
         bool expected = state == CronosBridgeVault.QueueState.Ready &&

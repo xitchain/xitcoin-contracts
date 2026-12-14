@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 import {CronosBootstrapEscrow} from "../../contracts/cronos/bridge/CronosBootstrapEscrow.sol";
+import {MockBootstrapVault} from "../../contracts/test/MockBootstrapVault.sol";
 import {MockERC20} from "../../contracts/test/MockERC20.sol";
 import {BridgeTestBase} from "./utils/BridgeTestBase.sol";
 
@@ -390,13 +391,13 @@ contract EscrowSecurityHandler is BridgeTestBase {
 contract EscrowSecurityInvariantTest is BridgeTestBase {
     uint256 internal constant START = 1_700_000_000;
     uint256 internal constant AMOUNT = 20_000_100 ether;
-    address internal constant VAULT = address(0xA11CE);
     address internal constant REFUND = address(0xB0B);
     address internal constant FUNDER = address(0xF00D);
     address internal constant OTHER_FUNDER = address(0xF00E);
     bytes32 internal constant GENESIS = keccak256("synthetic-genesis");
 
     MockERC20 internal token;
+    address internal bootstrapVault;
     CronosBootstrapEscrow internal escrow;
     CronosBootstrapEscrow internal otherEscrow;
     EscrowSecurityHandler internal handler;
@@ -404,10 +405,11 @@ contract EscrowSecurityInvariantTest is BridgeTestBase {
     function setUp() public {
         vm.warp(START);
         token = new MockERC20("Synthetic", "TEST");
+        bootstrapVault = address(new MockBootstrapVault(token, AMOUNT));
         address[3] memory signers = [vm.addr(1), vm.addr(2), vm.addr(3)];
-        escrow = new CronosBootstrapEscrow(token, VAULT, REFUND, FUNDER, GENESIS, AMOUNT, signers);
+        escrow = new CronosBootstrapEscrow(token, bootstrapVault, REFUND, FUNDER, GENESIS, AMOUNT, signers);
         // Identical parameters, same signers: only the verifying contract differs.
-        otherEscrow = new CronosBootstrapEscrow(token, VAULT, REFUND, OTHER_FUNDER, GENESIS, AMOUNT, signers);
+        otherEscrow = new CronosBootstrapEscrow(token, bootstrapVault, REFUND, OTHER_FUNDER, GENESIS, AMOUNT, signers);
         token.mint(FUNDER, AMOUNT);
         vm.prank(FUNDER);
         token.approve(address(escrow), type(uint256).max);
@@ -462,7 +464,7 @@ contract EscrowSecurityInvariantTest is BridgeTestBase {
         _noViolation(EscrowProperty.RECIPIENT);
         uint256 funded = handler.ghostState() == 0 ? 0 : AMOUNT;
         require(
-            token.balanceOf(address(escrow)) + token.balanceOf(VAULT) + token.balanceOf(REFUND) ==
+            token.balanceOf(address(escrow)) + token.balanceOf(bootstrapVault) + token.balanceOf(REFUND) ==
                 funded + handler.ghostDonated(),
             "recipients: escrowed funds left the fixed recipients"
         );
@@ -484,9 +486,9 @@ contract EscrowSecurityInvariantTest is BridgeTestBase {
         require(escrow.decisionNonce() == handler.ghostDecisions(), "terminal: decision nonce");
         require(escrow.decisionNonce() <= 1, "terminal: more than one decision");
         if (state == 2) require(token.balanceOf(REFUND) == 0, "terminal: refund recipient paid after activation");
-        if (state == 3) require(token.balanceOf(VAULT) == 0, "terminal: vault paid after cancellation");
+        if (state == 3) require(token.balanceOf(bootstrapVault) == 0, "terminal: vault paid after cancellation");
         if (state < 2) {
-            require(token.balanceOf(VAULT) == 0 && token.balanceOf(REFUND) == 0, "terminal: paid without an outcome");
+            require(token.balanceOf(bootstrapVault) == 0 && token.balanceOf(REFUND) == 0, "terminal: paid without an outcome");
         }
     }
 

@@ -7,6 +7,12 @@ import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
+/// @notice Views of the permanent vault checked when the escrow is deployed.
+interface IBootstrapVault {
+    function asset() external view returns (IERC20);
+    function maxLockedAmount() external view returns (uint256);
+}
+
 /// @title CronosBootstrapEscrow
 /// @notice Holds the one-time Cronos XTC mainnet bootstrap reserve until a
 ///         2-of-3 quorum either activates the permanent bridge vault or
@@ -58,6 +64,7 @@ contract CronosBootstrapEscrow is EIP712, ReentrancyGuard {
     uint256 public fundedAt;
 
     error InvalidAddress();
+    error InvalidVault();
     error InvalidAmount();
     error InvalidGenesisHash();
     error InvalidSignerSet();
@@ -90,12 +97,20 @@ contract CronosBootstrapEscrow is EIP712, ReentrancyGuard {
         bytes32 indexed genesisHash,
         address indexed caller
     );
+    event UnfundedBalanceReturned(
+        address indexed refundRecipient,
+        uint256 amount,
+        address indexed caller
+    );
     event TerminalBalanceForwarded(
         address indexed fixedRecipient,
         uint256 amount,
         State indexed terminalState
     );
 
+    /// @dev The permanent vault must already be deployed, hold the same asset
+    ///      and have a locked-amount cap that covers the reserve: activation
+    ///      is irreversible, so a wrong vault address is refused here.
     constructor(
         IERC20 canonicalAsset,
         address finalVault,
@@ -110,10 +125,17 @@ contract CronosBootstrapEscrow is EIP712, ReentrancyGuard {
             !_isValidAddress(finalVault) ||
             !_isValidAddress(fixedRefundRecipient) ||
             !_isValidAddress(fixedFundingAccount) ||
-            finalVault == fixedRefundRecipient
+            finalVault == fixedRefundRecipient ||
+            fixedRefundRecipient == address(canonicalAsset) ||
+            fixedRefundRecipient == address(this)
         ) revert InvalidAddress();
         if (canonicalGenesisHash == bytes32(0)) revert InvalidGenesisHash();
         if (bootstrapAmount == 0) revert InvalidAmount();
+        if (
+            finalVault.code.length == 0 ||
+            IBootstrapVault(finalVault).asset() != canonicalAsset ||
+            IBootstrapVault(finalVault).maxLockedAmount() < bootstrapAmount
+        ) revert InvalidVault();
 
         _validateSigners(decisionSigners);
 
@@ -148,6 +170,18 @@ contract CronosBootstrapEscrow is EIP712, ReentrancyGuard {
         state = State.Funded;
         fundedAt = block.timestamp;
         emit BootstrapFunded(msg.sender, expectedAmount);
+    }
+
+    /// @notice Returns XTC sent here by a plain transfer before `fund`.
+    /// @dev Anyone may trigger this; the recipient is the fixed refund
+    ///      recipient. Once `fund` has succeeded the reserve can only leave by
+    ///      a quorum decision or the timeout refund.
+    function returnUnfundedBalance() external nonReentrant {
+        if (state != State.AwaitingFunding) revert InvalidState();
+        uint256 amount = asset.balanceOf(address(this));
+        if (amount < 1) revert InvalidAmount();
+        asset.safeTransfer(refundRecipient, amount);
+        emit UnfundedBalanceReturned(refundRecipient, amount, msg.sender);
     }
 
     /// @notice Returns the timestamp from which `refundAfterTimeout` is

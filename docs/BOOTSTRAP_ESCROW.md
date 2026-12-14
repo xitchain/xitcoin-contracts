@@ -8,9 +8,14 @@ administrator withdrawal to that permanent vault.
 
 1. Deploy the permanent bridge vault and the bootstrap escrow with reviewed,
    immutable addresses, the canonical genesis SHA-256, the exact bootstrap
-   amount and three independent decision signers.
-2. The fixed funding account approves and funds the escrow once. The funding
-   timestamp is recorded as `fundedAt`.
+   amount and three independent decision signers. The vault comes first: the
+   escrow constructor refuses a vault address without code, a vault for another
+   asset or a vault whose `maxLockedAmount` is below the bootstrap amount, and
+   refuses the XTC contract or the escrow itself as refund recipient.
+2. The fixed funding account approves the escrow and calls `fund` once. The
+   funding timestamp is recorded as `fundedAt`. Never use a plain transfer: it
+   does not fund the escrow. If it happens before `fund`, anyone can call
+   `returnUnfundedBalance`, which sends the balance to the refund recipient.
 3. Build and start the Xitcoin network privately. Public RPC, public P2P entry,
    deposits and user transfers remain closed.
 4. If the private launch fails, two of three signers authorize `cancel`. Every
@@ -66,7 +71,7 @@ new escrow would be needed.
 |---|---|
 | Fixed funding account | `fund` once, pulling exactly `expectedAmount` |
 | 2 of the 3 decision signers | Approve `activate` or `cancel` while `Funded` and before the timeout |
-| Anyone | Submit a quorum-approved `activate` or `cancel`; call `refundAfterTimeout` after the timeout; call `forwardTerminalBalance` after a terminal outcome |
+| Anyone | Call `returnUnfundedBalance` before funding; submit a quorum-approved `activate` or `cancel`; call `refundAfterTimeout` after the timeout; call `forwardTerminalBalance` after a terminal outcome |
 
 No actor can choose a recipient: the permanent vault and the refund recipient
 are fixed at deployment.
@@ -95,6 +100,9 @@ immutable and bound through the escrow address.
   trigger `forwardTerminalBalance`, but it can forward only to the permanent
   vault after activation or the immutable refund recipient after cancellation
   or a timeout refund.
+- Canonical tokens sent directly before funding are not trapped either:
+  `returnUnfundedBalance` can send them only to the immutable refund recipient,
+  and it is refused once `fund` has succeeded.
 - When the reserve reaches the permanent vault it counts toward the vault's
   `maxLockedAmount`; see [`BRIDGE_VAULT.md`](BRIDGE_VAULT.md#vault-deposit-limits).
 
