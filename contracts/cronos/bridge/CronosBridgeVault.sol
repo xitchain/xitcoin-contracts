@@ -631,10 +631,15 @@ contract CronosBridgeVault is EIP712, Pausable, ReentrancyGuard {
     }
 
     /// @notice Applies a queued resume once its delay has passed. Anyone may
-    ///         call it.
+    ///         call it, except while the guardian holds the pause and a
+    ///         recovery is under way (`recoveryProtected`): stolen signer keys
+    ///         could otherwise lift the pause, release and rotate the signers
+    ///         before the recovery replaces them. The guardian can still
+    ///         `unpause` at once.
     /// @param queuedNonce Governance nonce that queued the resume.
     function executeResume(uint256 queuedNonce) external whenPaused {
         _checkQueued(_resumeQueue, queuedNonce, false);
+        if (recoveryProtected()) revert RecoveryInProgress();
         delete _resumeQueue;
         pausedByGuardian = false;
         _unpause();
@@ -661,8 +666,8 @@ contract CronosBridgeVault is EIP712, Pausable, ReentrancyGuard {
     // delay on pending increases and resumes. Two stolen signer keys can
     // still release up to the limits in force until the guardian pauses;
     // while the guardian holds the pause they cannot veto a recovery, and
-    // while a recovery is under way they cannot rotate the signers or
-    // replace the guardian (`recoveryProtected`).
+    // while a recovery is under way they cannot lift the pause, rotate the
+    // signers or replace the guardian (`recoveryProtected`).
     // ------------------------------------------------------------------
 
     /// @notice Queues a rotation of all three bridge signers approved by the

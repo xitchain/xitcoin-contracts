@@ -109,7 +109,7 @@ Anyone can fill the locked cap with a direct transfer and so block deposits. Suc
 The Xitcoin bridge module enforces its own route configuration, independently of this vault. As implemented in the chain's `x/bridge` module at the time of writing (that repository is authoritative):
 
 - `max_transfer_amount`: maximum amount of one inbound settlement or outbound burn;
-- `daily_limit`: one bucket per route and UTC day of block time, shared by inbound settlements and outbound burns;
+- `daily_limit`: per route and UTC day of block time, applied separately to inbound settlements and to outbound burns (one bucket each);
 - `max_outstanding_amount`: an inbound settlement is rejected if the bridge's outstanding amount (the genesis value plus bridge mints minus bridge burns) would exceed it; an outbound burn cannot exceed the outstanding amount.
 
 ### Configuring the vault against the route
@@ -119,7 +119,7 @@ The deposit limits exist so that a deposit the chain could not mint is rejected 
 - set `maxDepositAmount` no higher than the route's `max_transfer_amount`; a larger deposit could never be settled on Xitcoin;
 - set `maxLockedAmount` no higher than the route's `max_outstanding_amount`. Every outstanding native unit is backed by locked XTC, and locked XTC also includes deposits not yet settled and donations, so the vault balance is at least the chain's outstanding amount; capping the balance keeps every accepted deposit within the outstanding limit. This assumes the route's genesis outstanding amount matches the bootstrap reserve and that releases follow burns;
 - size `maxLockedAmount` to include the bootstrap reserve, which counts toward the balance from activation onward;
-- `dailyDepositLimit` cannot guarantee same-day settlement, because the chain's daily bucket is shared with outbound burns; an accepted deposit can be delayed until that bucket has room;
+- `dailyDepositLimit` cannot guarantee same-day settlement, because the chain counts inbound settlements in its own daily bucket; an accepted deposit can be delayed until that bucket has room;
 - compare the values on both sides in the same base units, and re-check the vault whenever the route configuration changes.
 
 The contract cannot read the chain's configuration; keeping these values consistent is an operational responsibility of whoever approves the configuration on both sides.
@@ -149,7 +149,7 @@ Every signer-set change (executed rotation or recovery) removes the queued limit
 
 ### Resume
 
-`resume` queues a quorum resume (`ResumeQueued`); a later `pause` by the guardian cancels it; `executeResume(nonce)` lifts the pause after `limitIncreaseDelay` (`VaultResumed`). The guardian or the recovery admin can cancel it with `cancelResume`. When the guardian lifts the pause itself (`unpause`, `VaultUnpaused`) a queued resume is removed, so an old approval cannot lift a later pause. Stolen keys can therefore no longer resume and release in the same transaction.
+`resume` queues a quorum resume (`ResumeQueued`); a later `pause` by the guardian cancels it; `executeResume(nonce)` lifts the pause after `limitIncreaseDelay` (`VaultResumed`). The guardian or the recovery admin can cancel it with `cancelResume`, and it reverts with `RecoveryInProgress` while the guardian holds the pause and a recovery is under way. When the guardian lifts the pause itself (`unpause`, `VaultUnpaused`) a queued resume is removed, so an old approval cannot lift a later pause. Stolen keys can therefore no longer resume and release in the same transaction.
 
 ### Signer rotations
 
@@ -161,7 +161,7 @@ The guardian alone cannot stop a stolen quorum: it cannot cancel its own replace
 
 - the guardian pauses; only the guardian or a queued quorum resume lifts the pause, and the guardian cancels every queued resume, increase and rotation;
 - while the guardian holds the pause, the quorum cannot veto a recovery proposal, so the recovery admin proposes new signers and a new guardian, and the proposal executes after `recoveryDelay`;
-- while that recovery is under way (`recoveryProtected`), a rotation or a guardian change cannot execute, so the stolen quorum cannot replace the guardian or void the recovery;
+- while that recovery is under way (`recoveryProtected`), a resume, a rotation or a guardian change cannot execute, so the stolen quorum cannot lift the pause, replace the guardian or void the recovery. The guardian can still `unpause`;
 - the recovery admin (the Safe through the XTC timelock) can cancel a queued guardian change, signer rotation, resume or limit increase, at most once per kind every `2 * limitIncreaseDelay` (`recoveryAdminCancelAvailableAt(action)`). It cannot queue, approve or execute anything with this power;
 - when a guardian change executes, every queued limit increase and resume is dropped (`CancelReason.GuardianChanged`), so anything the quorum wants to raise under a new guardian waits a full delay that starts after the change.
 
