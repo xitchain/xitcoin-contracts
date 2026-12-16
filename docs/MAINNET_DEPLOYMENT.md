@@ -13,9 +13,9 @@ script then checks what is on Cronos. Nothing is deployed on mainnet yet.
 | Asset | XTC `0xE45FE733BC8617FA6DAC8437FC44B5FFFA949991` |
 | Route | `XTC:CRONOS:25:XITCOIN`, `0x06ea306c4bcbb00ceb2c987f7cc99800b5eef7b11990107f0a877f84811ff890` |
 | Bootstrap reserve | 41,000,000 XTC, funded by and refundable only to the treasury `0x8515a588723f0b69492eb694d8e9A34CCFd275b1` |
-| Per transfer, each way | 25,000 XTC |
-| Per day, each way | 100,000 XTC |
-| Total locked | 42,000,000 XTC |
+| Per transfer, each way | 1,500,000,000 XTC |
+| Per day, each way | 1,500,000,000 XTC |
+| Total locked | 5,250,000,000 XTC |
 | Limit increase delay | 7 days |
 | Recovery delay | 30 days |
 | Recovery admin | XTC timelock `0x33221850aDC263Ea61cF64662CDa2E7D654eD409` |
