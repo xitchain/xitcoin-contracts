@@ -26,11 +26,11 @@ export const MAINNET = Object.freeze({
   recoveryAdminDelay: BigInt(CRONOS.contracts.xtc.governance.timelock.min_delay_seconds),
   governanceSafe: getAddress(CRONOS.contracts.xtc.governance.safe.address),
   bootstrapAmount: xtc('41000000'),
-  maxReleaseAmount: xtc('25000'),
-  dailyReleaseLimit: xtc('100000'),
-  maxDepositAmount: xtc('25000'),
-  dailyDepositLimit: xtc('100000'),
-  maxLockedAmount: xtc('42000000'),
+  maxReleaseAmount: xtc('1500000000'),
+  dailyReleaseLimit: xtc('1500000000'),
+  maxDepositAmount: xtc('1500000000'),
+  dailyDepositLimit: xtc('1500000000'),
+  maxLockedAmount: xtc('5250000000'),
   limitIncreaseDelay: 7n * DAY,
   recoveryDelay: 30n * DAY
 });
